@@ -22,7 +22,7 @@
 };
 
 &{/} {
-	scmi_shmem: scmi-shmem@10f000 {
+	scmi-shmem@10f000 {
 		compatible = "arm,scmi-shmem";
 		reg = <0x0 0x0010f000 0x0 0x100>;
 	};
