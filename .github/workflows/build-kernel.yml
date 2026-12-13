@@ -1,0 +1,99 @@
+name: build-kernel
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      build_modules:
+        description: "同时编译内核模块"
+        type: boolean
+        default: true
+
+env:
+  KVER: 6.12.117
+  KNAME: rk3568-ecloudbook-air-24rtw
+
+jobs:
+  kernel:
+    name: Linux ${{ env.KVER }} / arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev cpio \
+            clang lld llvm device-tree-compiler u-boot-tools \
+            python3 rsync xz-utils zstd
+
+      - name: 补全 llvm-* 无版本号软链
+        run: |
+          set -e
+          VER=$(ls /usr/bin/llvm-ar-* 2>/dev/null | sed 's/.*llvm-ar-//' | sort -V | tail -1)
+          echo "LLVM toolchain version: ${VER}"
+          for t in ar nm objcopy strip ranlib objdump readelf size; do
+            [ -x "/usr/bin/llvm-$t-$VER" ] && sudo ln -sf "/usr/bin/llvm-$t-$VER" "/usr/local/bin/llvm-$t"
+          done
+          [ -x "/usr/bin/ld.lld-$VER" ] && sudo ln -sf "/usr/bin/ld.lld-$VER" /usr/local/bin/ld.lld
+          for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy make dtc; do
+            printf '%-14s %s\n' "$t" "$(command -v $t || echo MISSING)"
+          done
+
+      - name: 缓存内核源码
+        id: cache-kernel
+        uses: actions/cache@v4
+        with:
+          path: linux-6.12
+          key: linux-src-${{ env.KVER }}-v1
+
+      - name: 下载并解压 Linux 源码
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          curl -fLO "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz"
+          mkdir -p linux-6.12
+          tar -xf "linux-${KVER}.tar.xz" -C linux-6.12 --strip-components=1
+          echo "source sha256: $(sha256sum linux-${KVER}.tar.xz)"
+
+      - name: 编译 Image / DTB / 模块
+        run: |
+          BUILD_MODULES=${{ github.event.inputs.build_modules == 'false' && '0' || '1' }} \
+          ./build_kernel_612.sh
+
+      - name: 打包 modules
+        run: |
+          set -e
+          cd kernel_build/out-6.12
+          rm -rf ../../modules-stage
+          make -C . ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$(cd ../../ && pwd)/modules-stage" INSTALL_MOD_STRIP=1 modules_install
+          cd ../..
+          tar -C modules-stage -czf "kernel_build/modules-${KVER}-cloudbook.tar.gz" lib
+          ls -lh kernel_build/modules-*.tar.gz
+
+      - name: 汇总产物与校验和
+        run: |
+          set -e
+          mkdir -p dist
+          cp "kernel_build/out-6.12/arch/arm64/boot/Image" "dist/Image-${KVER}-cloudbook"
+          cp "kernel_build/out-6.12/arch/arm64/boot/dts/rockchip/${KNAME}.dtb" "dist/${KNAME}.dtb"
+          cp "kernel_build/out-6.12/.config" "dist/config-${KVER}-cloudbook"
+          cp kernel_build/modules-*.tar.gz dist/
+          cd dist && sha256sum * | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ env.KVER }}-arm64
+          path: dist/*
+          retention-days: 30
+
+      - name: 发布到 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

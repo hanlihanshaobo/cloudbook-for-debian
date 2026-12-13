@@ -1,0 +1,14 @@
+# 内核源码树（CI 现拉，不入库）
+linux-6.12/
+linux-*.tar.xz
+
+# 编译产物
+kernel_build/
+modules-stage/
+dist/
+
+# 本机备份与厂商二进制（含版权，绝不入库）
+artifacts/
+factory_backup/
+*.img
+*.img.xz
