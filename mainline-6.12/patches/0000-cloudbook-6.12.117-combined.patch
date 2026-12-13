@@ -588,17 +588,27 @@ index 6f5d83dc0..af1794f52 100644
  	EDP_PANEL_ENTRY('B', 'O', 'E', 0x0ae8, &delay_200_500_e50_p2e80, "NV140WUM-N41"),
  	EDP_PANEL_ENTRY('B', 'O', 'E', 0x0b34, &delay_200_500_e80, "NV122WUM-N41"),
 diff --git a/drivers/gpu/drm/rockchip/analogix_dp-rockchip.c b/drivers/gpu/drm/rockchip/analogix_dp-rockchip.c
-index d3341edfe..8e2783639 100644
+index d3341edfe..a9188a937 100644
 --- a/drivers/gpu/drm/rockchip/analogix_dp-rockchip.c
 +++ b/drivers/gpu/drm/rockchip/analogix_dp-rockchip.c
-@@ -461,9 +461,18 @@ static const struct rockchip_dp_chip_data rk3288_dp = {
+@@ -203,6 +203,10 @@ static void rockchip_dp_drm_encoder_enable(struct drm_encoder *encoder,
+ 
+ 	DRM_DEV_DEBUG(dp->dev, "vop %s output to dp\n", (ret) ? "LIT" : "BIG");
+ 
++	/* RK3568: 输出路由由 vop2 处理，无需写 lcdsel GRF */
++	if (!dp->data->lcdsel_grf_reg)
++		return;
++
+ 	ret = clk_prepare_enable(dp->grfclk);
+ 	if (ret < 0) {
+ 		DRM_DEV_ERROR(dp->dev, "failed to enable grfclk %d\n", ret);
+@@ -461,9 +465,17 @@ static const struct rockchip_dp_chip_data rk3288_dp = {
  	.chip_type = RK3288_DP,
  };
  
 +static const struct rockchip_dp_chip_data rk3568_edp[] = {
 +	{
 +		.chip_type = RK3568_EDP,
-+		.reg = 0xfe0c0000,
 +	},
 +	{ /* sentinel */ }
 +};
