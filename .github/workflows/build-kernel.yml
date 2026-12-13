@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   kernel:
-    name: Linux ${{ env.KVER }} / arm64
+    name: Linux 6.12.117 / arm64
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
@@ -42,14 +42,15 @@ jobs:
       - name: 补全 llvm-* 无版本号软链
         run: |
           set -e
-          VER=$(ls /usr/bin/llvm-ar-* 2>/dev/null | sed 's/.*llvm-ar-//' | sort -V | tail -1)
+          VER=$(find /usr/bin -maxdepth 1 -name 'llvm-ar-*' -printf '%f\n' \
+                | sed 's/.*llvm-ar-//' | sort -V | tail -1)
           echo "LLVM toolchain version: ${VER}"
           for t in ar nm objcopy strip ranlib objdump readelf size; do
             [ -x "/usr/bin/llvm-$t-$VER" ] && sudo ln -sf "/usr/bin/llvm-$t-$VER" "/usr/local/bin/llvm-$t"
           done
           [ -x "/usr/bin/ld.lld-$VER" ] && sudo ln -sf "/usr/bin/ld.lld-$VER" /usr/local/bin/ld.lld
           for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy make dtc; do
-            printf '%-14s %s\n' "$t" "$(command -v $t || echo MISSING)"
+            printf '%-14s %s\n' "$t" "$(command -v "$t" || echo MISSING)"
           done
 
       - name: 缓存内核源码
@@ -97,7 +98,7 @@ jobs:
           cp "kernel_build/out-6.12/arch/arm64/boot/dts/rockchip/${KNAME}.dtb" "dist/${KNAME}.dtb"
           cp "kernel_build/out-6.12/.config" "dist/config-${KVER}-cloudbook"
           cp kernel_build/modules-*.tar.gz dist/
-          cd dist && sha256sum * | tee SHA256SUMS
+          cd dist && sha256sum ./* | tee SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
