@@ -15,6 +15,9 @@ env:
   KVER: 6.12.117
   KNAME: rk3568-ecloudbook-air-24rtw
 
+permissions:
+  contents: write
+
 jobs:
   kernel:
     name: Linux ${{ env.KVER }} / arm64
@@ -62,8 +65,9 @@ jobs:
 
       - name: 编译 Image / DTB / 模块
         run: |
+          set -o pipefail
           BUILD_MODULES=${{ github.event.inputs.build_modules == 'false' && '0' || '1' }} \
-          ./build_kernel_612.sh
+          ./build_kernel_612.sh 2>&1 | tee build.log
 
       - name: 打包 modules
         run: |
@@ -97,3 +101,27 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+      # 无需 GitHub API 也能取回结果：产物与日志回写到独立分支，
+      # 本地用 `git fetch origin ci-artifacts` 直接读文件。
+      - name: 回写产物到 ci-artifacts 分支
+        if: always()
+        run: |
+          set -x
+          rm -rf /tmp/art && mkdir -p /tmp/art
+          cp -a dist/. /tmp/art/ 2>/dev/null || true
+          cp build.log /tmp/art/ 2>/dev/null || true
+          cp -a kernel_build/out-6.12/.config /tmp/art/config-fallback 2>/dev/null || true
+          {
+            echo "sha=${GITHUB_SHA}"
+            echo "ref=${GITHUB_REF}"
+            echo "status=${{ job.status }}"
+            echo "time=$(date -u +%FT%TZ)"
+          } > /tmp/art/STATUS
+          cd /tmp/art
+          git init -q -b ci-artifacts
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -A
+          git -c commit.gpgsign=false commit -q -m "ci: ${GITHUB_SHA:0:8} ${{ job.status }}" || true
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-artifacts
