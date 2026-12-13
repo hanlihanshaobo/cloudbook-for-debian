@@ -18,11 +18,15 @@ env:
 permissions:
   contents: write
 
+concurrency:
+  group: build-kernel-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   kernel:
     name: Linux ${{ env.KVER }} / arm64
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +62,11 @@ jobs:
       - name: 下载并解压 Linux 源码
         if: steps.cache-kernel.outputs.cache-hit != 'true'
         run: |
-          curl -fLO "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz"
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+               --connect-timeout 30 --max-time 1200 -C - \
+               -o "linux-${KVER}.tar.xz" \
+               "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz"
           mkdir -p linux-6.12
           tar -xf "linux-${KVER}.tar.xz" -C linux-6.12 --strip-components=1
           echo "source sha256: $(sha256sum linux-${KVER}.tar.xz)"
@@ -66,8 +74,10 @@ jobs:
       - name: 编译 Image / DTB / 模块
         run: |
           set -o pipefail
+          export BUILD_TIMEOUT=${BUILD_TIMEOUT:-5400}
           BUILD_MODULES=${{ github.event.inputs.build_modules == 'false' && '0' || '1' }} \
-          ./build_kernel_612.sh 2>&1 | tee build.log
+          timeout --signal=INT --kill-after=120s "${BUILD_TIMEOUT}" \
+            ./build_kernel_612.sh < /dev/null 2>&1 | tee build.log
 
       - name: 打包 modules
         run: |

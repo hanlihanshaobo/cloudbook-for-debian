@@ -15,7 +15,9 @@ apply_patch_if_missing() {
     local target_file=$2
     local patch_file=$3
     if ! grep -q "$marker" "$SRC_DIR/$target_file"; then
-        patch -d "$SRC_DIR" -p1 --forward < "$ROOT_DIR/mainline-6.12/patches/$patch_file"
+        # --batch: 绝不向 stdin 提问（否则 CI 会永久挂起等输入）
+        patch --batch --forward --no-backup-if-mismatch \
+              -d "$SRC_DIR" -p1 < "$ROOT_DIR/mainline-6.12/patches/$patch_file"
     fi
 }
 
