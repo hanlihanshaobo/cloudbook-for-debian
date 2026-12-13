@@ -12,13 +12,6 @@
 	/delete-node/ shmem@10f000;
 };
 
-&{/} {
-	scmi-shmem@10f000 {
-		compatible = "arm,scmi-shmem";
-		reg = <0x0 0x0010f000 0x0 0x100>;
-	};
-};
-
 &chosen {
 	stdout-path = "serial2:115200n8";
 	bootargs = "console=ttyS2,115200n8 root=LABEL=ROOTFS rootfstype=ext4 rootwait rw net.ifnames=0 clk_ignore_unused pd_ignore_unused cpuidle.off=1 quiet";

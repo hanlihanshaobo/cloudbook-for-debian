@@ -45,7 +45,34 @@ cp "$ROOT_DIR/mainline-6.12/"rk3568-ecloudbook-air-24rtw*.dts \
 cp "$DTS_SRC" \
    "$SRC_DIR/arch/arm64/boot/dts/rockchip/$DTS_NAME.dts"
 
+# ---------------------------------------------------------------- 合成补丁
+# 上游 0001~0014 是基于较新内核基线生成的，部分 hunk 在 6.12.117 上无法直接应用
+# （例如 rk3588_edp / RK3588_EDP 尚不存在）。0000 是这些补丁在 6.12.117 上
+# 实际验证通过后的合并结果（已在本地 dtc 校验 DTB 可编译）。
+COMBINED="$ROOT_DIR/mainline-6.12/patches/0000-cloudbook-6.12.117-combined.patch"
+apply_combined_if_needed() {
+    [ -f "$COMBINED" ] || return 0
+    local marker='MT7663S_W103D_COMBO'
+    local probe="$SRC_DIR/drivers/net/wireless/mediatek/mt76/mt7615/Kconfig"
+    if [ -f "$probe" ] && grep -q "$marker" "$probe"; then
+        echo "== 合成补丁已生效，跳过 =="
+        return 0
+    fi
+    echo "== 应用合成补丁 0000 =="
+    git apply -p1 --whitespace=nowarn "$COMBINED" || {
+        echo "   !! git apply 失败，回退到 patch" >&2
+        patch --batch --forward --no-backup-if-mismatch -d "$SRC_DIR" -p1 < "$COMBINED" || true
+    }
+    if grep -q "$marker" "$probe"; then
+        echo "   合成补丁 OK"
+    else
+        echo "   !! 合成补丁未生效，继续尝试逐条应用" >&2
+    fi
+}
+apply_combined_if_needed
+
 # Apply required P3/P4 kernel patches (0002 is diagnostic-only; 0004 fixed-1v8 is bypassed by v23 CMD11).
+# 下列逐条应用是兜底路径：若 0000 已生效，所有 marker 均已存在，函数会立即返回。
 apply_patch_if_missing 'USB_DEVICE(0x0fe6, 0x9900)' "drivers/net/usb/r8152.c" "0001-r8152-add-sr9900-id.patch"
 apply_patch_if_missing '659000000' "drivers/clk/rockchip/clk-rk3568.c" "0003-clk-rk3568-add-659mhz-vpll-rate.patch"
 apply_patch_if_missing 'MT7663S_W103D_COMBO' "drivers/net/wireless/mediatek/mt76/mt7615/Kconfig" "0005-mt76-mt7663s-w103d-isolated.patch"
