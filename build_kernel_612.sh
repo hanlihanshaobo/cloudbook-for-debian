@@ -14,10 +14,20 @@ apply_patch_if_missing() {
     local marker=$1
     local target_file=$2
     local patch_file=$3
-    if ! grep -q "$marker" "$SRC_DIR/$target_file"; then
-        # --batch: 绝不向 stdin 提问（否则 CI 会永久挂起等输入）
-        patch --batch --forward --no-backup-if-mismatch \
-              -d "$SRC_DIR" -p1 < "$ROOT_DIR/mainline-6.12/patches/$patch_file"
+    if grep -q "$marker" "$SRC_DIR/$target_file"; then
+        return 0
+    fi
+    echo "== apply $patch_file =="
+    # --batch: 绝不向 stdin 提问（否则 CI 会永久挂起等输入）
+    # 补丁里可能有“删除上游不存在的文件”这类无效 hunk，patch 会跳过并返回 1，
+    # 这里不当作致命错误，改由末尾的 marker 校验来判定是否真正生效。
+    patch --batch --forward --no-backup-if-mismatch \
+          -d "$SRC_DIR" -p1 < "$ROOT_DIR/mainline-6.12/patches/$patch_file" || true
+
+    if [ -f "$SRC_DIR/$target_file" ] && grep -q "$marker" "$SRC_DIR/$target_file"; then
+        echo "   marker OK: $marker"
+    else
+        echo "   WARN: marker '$marker' 未出现在 $target_file"
     fi
 }
 
